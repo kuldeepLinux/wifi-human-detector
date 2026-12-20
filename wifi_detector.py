@@ -31,9 +31,9 @@ from collections import deque
 
 # ---------------- RSSI readers (per OS) ----------------
 
-def _run(cmd):
+def _run(cmd, timeout=5):
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
     except Exception:
         return ""
 
@@ -71,6 +71,22 @@ def rssi_windows():
     return None, None
 
 def rssi_macos():
+    # 1) wdutil info (naya macOS; kuch versions par sudo chahiye hota hai,
+    #    bina sudo ke error aaye to neeche wale fallback chalenge)
+    out = _run(["wdutil", "info"])
+    m = re.search(r"RSSI\s*:\s*(-?\d+)\s*dBm", out)
+    ssid = re.search(r"SSID\s*:\s*(.+)$", out, re.M)
+    if m:
+        name = ssid.group(1).strip() if ssid else "?"
+        return float(m.group(1)), name if name and "<redacted>" not in name else "?"
+    # 2) system_profiler fallback (bina sudo chalta hai):
+    #    "Signal / Noise: -52 dBm / -88 dBm"
+    out = _run(["system_profiler", "SPAirPortDataType"], timeout=15)
+    m = re.search(r"Signal / Noise:\s*(-?\d+)\s*dBm", out)
+    if m:
+        ssid = re.search(r"Current Network Information:\s*\n\s+(.+?):\s*\n", out)
+        return float(m.group(1)), ssid.group(1).strip() if ssid else "?"
+    # 3) purana airport tool (purane macOS par hi kaam karta hai)
     out = _run(["/System/Library/PrivateFrameworks/Apple80211.framework/"
                 "Versions/Current/Resources/airport", "-I"])
     m = re.search(r"agrCtlRSSI:\s*(-?\d+)", out)
