@@ -37,6 +37,25 @@ python3 wifi_detector.py --threshold 1.5
 
 Band karne ke liye `Ctrl+C` dabao.
 
+## 🗺️ Real Map Dashboard (Browser)
+
+Asli WiFi signal ke saath top-down room map par live human dot dekho:
+
+```bash
+# Real mode — asli WiFi RSSI signal
+python3 real_map.py
+
+# Demo mode — bina WiFi ke simulated signal
+python3 real_map.py --demo
+```
+
+Phir browser mein kholo: **http://localhost:8765**
+
+Map par grid, deewarein, darwaza, Bed/Table/Sofa/Wardrobe, router position aur
+signal ke hisaab se move karta human dot dikhega. Status (Motion Detected /
+Still / No Signal), RSSI, variance, distance ka andaza aur live RSSI graph
+bhi hai. Page har 500ms mein server se fresh data leta hai.
+
 ## 🔬 Kaise Kaam Karta Hai
 
 ```
