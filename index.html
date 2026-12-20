@@ -1,17 +1,17 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0e14">
 <title>WiFi Human Detector — by Kuldeep</title>
 <style>
-body{margin:0;background:#0a0e14;color:#e6edf3;font-family:system-ui,sans-serif;text-align:center}
-h1{font-size:20px;margin:16px 0 4px}.sub{color:#8b949e;font-size:13px;margin-bottom:12px}
-#room{position:relative;width:min(92vw,520px);height:340px;margin:0 auto;background:#11161f;border:2px solid #30363d;border-radius:14px;overflow:hidden;cursor:crosshair;touch-action:none}
+*{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;padding:0 8px;background:#0a0e14;color:#e6edf3;font-family:system-ui,sans-serif;text-align:center}
+h1{font-size:clamp(19px,5.5vw,24px);margin:16px 0 4px}.sub{color:#8b949e;font-size:13px;margin-bottom:12px}
+#room{position:relative;width:min(94vw,520px);height:min(62vh,340px);min-height:260px;margin:0 auto;background:#11161f;border:2px solid #30363d;border-radius:14px;overflow:hidden;cursor:crosshair;touch-action:none}
 #router{position:absolute;left:14px;top:14px;font-size:26px}
 .wave{position:absolute;border:2px solid rgba(0,255,170,.5);border-radius:50%;animation:pulse 2.4s infinite;pointer-events:none}
 @keyframes pulse{from{width:10px;height:10px;left:26px;top:26px;opacity:.9}to{width:640px;height:640px;left:-294px;top:-294px;opacity:0}}
 #human{position:absolute;font-size:34px;transform:translate(-50%,-50%);filter:drop-shadow(0 0 8px #00ffaa);pointer-events:none}
-#status{margin:14px auto;max-width:520px;padding:12px;background:#11161f;border:1px solid #30363d;border-radius:12px;font-size:15px}
-canvas{display:block;margin:0 auto 14px;background:#0d1117;border:1px solid #30363d;border-radius:12px;width:min(92vw,520px)}
-button{background:#00aa77;color:#fff;border:0;padding:10px 18px;border-radius:10px;font-size:15px;cursor:pointer}
+#status{margin:14px auto;width:min(94vw,520px);padding:12px;background:#11161f;border:1px solid #30363d;border-radius:12px;font-size:15px}
+canvas{display:block;margin:0 auto 14px;background:#0d1117;border:1px solid #30363d;border-radius:12px;width:min(94vw,520px);height:110px}
+button{background:#00aa77;color:#fff;border:0;padding:14px 22px;min-height:52px;min-width:min(80vw,300px);border-radius:12px;font-size:16px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .note{color:#8b949e;font-size:12px;max-width:520px;margin:14px auto 24px;padding:0 12px;line-height:1.5}
 a{color:#00ffaa}
 </style></head><body>
@@ -29,7 +29,7 @@ a{color:#00ffaa}
 const room=document.getElementById('room'),human=document.getElementById('human'),
 st=document.getElementById('st'),detail=document.getElementById('detail'),
 cv=document.getElementById('csi'),ctx=cv.getContext('2d');
-let x=260,y=170,px=x,py=y,auto=false,t=0,hist=[],down=false;
+let x=room.clientWidth/2,y=room.clientHeight/2,px=x,py=y,auto=false,t=0,hist=[],down=false;
 function place(){human.style.left=x+'px';human.style.top=y+'px';}place();
 function move(e){const r=room.getBoundingClientRect();
 x=Math.max(24,Math.min(r.width-24,e.clientX-r.left));
@@ -38,9 +38,12 @@ room.addEventListener('pointerdown',e=>{down=true;move(e)});
 room.addEventListener('pointermove',e=>{if(down)move(e)});
 window.addEventListener('pointerup',()=>down=false);
 document.getElementById('autoBtn').addEventListener('click',function(){auto=!auto;this.textContent=auto?'⏸ Auto Move Band Karo':'▶ Auto Move Chalao';});
+function fitCanvas(){const dpr=window.devicePixelRatio||1;cv.width=cv.clientWidth*dpr;cv.height=110*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);}
+fitCanvas();
+window.addEventListener('resize',()=>{fitCanvas();const r=room.getBoundingClientRect();x=Math.max(24,Math.min(r.width-24,x));y=Math.max(24,Math.min(r.height-24,y));place();});
 setInterval(()=>{
  t+=0.1;const r=room.getBoundingClientRect();
- if(auto){x=r.width/2+Math.sin(t*0.7)*(r.width/2-50);y=170+Math.cos(t*1.1)*115;place();}
+ if(auto){x=r.width/2+Math.sin(t*0.7)*(r.width/2-50);y=r.height/2+Math.cos(t*1.1)*(r.height/2-45);place();}
  const speed=Math.hypot(x-px,y-py);px=x;py=y;
  const dist=Math.hypot(x-30,y-30);
  const signal=Math.max(5,100-dist/6-speed*2);
@@ -50,8 +53,8 @@ setInterval(()=>{
  detail.textContent='Distance ~'+(dist/55).toFixed(1)+' m · Signal '+signal.toFixed(0)+'% · CSI variance '+(speed*3.7).toFixed(1);
  hist.push(signal+(motion?Math.sin(t*22)*14:Math.sin(t*3)*2));
  if(hist.length>130)hist.shift();
- ctx.clearRect(0,0,520,110);ctx.strokeStyle='#00ffaa';ctx.lineWidth=2;ctx.beginPath();
- hist.forEach((v,i)=>{const X=i*4,Y=105-v;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y)});
+ ctx.clearRect(0,0,cv.clientWidth,110);ctx.strokeStyle='#00ffaa';ctx.lineWidth=2;ctx.beginPath();
+ hist.forEach((v,i)=>{const X=i*(cv.clientWidth/130),Y=105-v;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y)});
  ctx.stroke();ctx.fillStyle='#8b949e';ctx.font='11px sans-serif';ctx.fillText('CSI Signal',8,14);
 },100);
 </script></body></html>
