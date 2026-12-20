@@ -27,31 +27,72 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from wifi_detector import DemoSignal, read_rssi
 
-STATE = {"rssi": None, "ssid": None, "variance": 0.0,
-         "motion": False, "status": "No Signal", "demo": False}
-HISTORY = deque(maxlen=12)
+STATE = {"rssi": None, "ssid": None, "variance": 0.0, "distance": None,
+         "motion": False, "status": "No Signal", "demo": False,
+         "seq": 0, "ts": 0, "logs": []}
+HISTORY = deque(maxlen=16)
 LOCK = threading.Lock()
+_smooth = None
+_still_count = 0
+_last_log_rssi = None
+_last_log_time = 0.0
+
+
+def _log(msg):
+    STATE["logs"] = (STATE["logs"] + [
+        {"time": time.strftime("%H:%M:%S"), "msg": msg}])[-30:]
+
+
+def _distance_m(rssi):
+    # Log-distance path loss: -40 dBm @1m, exponent 2.5 (indoor)
+    return round(max(0.3, min(15.0, 10 ** ((-40 - rssi) / 25))), 1)
 
 
 def sampler(demo=False, threshold=1.0):
+    """Background thread: lagatar sample lo, cache STATE mein rakho.
+    Mac par system_profiler slow hai, isliye /data kabhi block nahi hota."""
+    global _smooth, _still_count, _last_log_rssi, _last_log_time
     demo_src = DemoSignal() if demo else None
     while True:
         rssi, ssid = demo_src.read() if demo else read_rssi()
+        now = time.time()
         with LOCK:
             STATE["demo"] = demo
+            STATE["seq"] += 1
+            STATE["ts"] = int(now * 1000)
             if rssi is None:
-                STATE.update(rssi=None, ssid=None, variance=0.0,
+                if STATE["status"] != "No Signal":
+                    _log("⚠️ Signal gaya")
+                STATE.update(rssi=None, ssid=None, variance=0.0, distance=None,
                              motion=False, status="No Signal")
-                HISTORY.clear()
+                HISTORY.clear(); _smooth = None
             else:
                 jump = abs(rssi - HISTORY[-1]) if HISTORY else 0
                 HISTORY.append(rssi)
+                _smooth = rssi if _smooth is None else _smooth * 0.6 + rssi * 0.4
                 variance = statistics.pstdev(HISTORY) if len(HISTORY) > 3 else 0.0
-                motion = variance > threshold or jump >= 3
-                STATE.update(rssi=round(rssi, 1), ssid=ssid,
+                raw_motion = variance > threshold or jump >= 3
+                # Hysteresis: motion band tabhi jab lagatar 2 sample shant hon
+                if raw_motion:
+                    motion, _still_count = True, 0
+                elif variance < threshold * 0.6:
+                    _still_count += 1
+                    motion = STATE["motion"] and _still_count < 2
+                else:
+                    motion = STATE["motion"]
+                status = "Motion Detected" if motion else "Still"
+                if status != STATE["status"] and STATE["status"] != "No Signal":
+                    _log(("🚨 Motion Detected" if motion else "✅ Still")
+                         + f" · {round(_smooth)} dBm")
+                    _last_log_rssi, _last_log_time = _smooth, now
+                elif (_last_log_rssi is None or
+                      (abs(_smooth - _last_log_rssi) >= 3 and now - _last_log_time > 3)):
+                    _log(f"📶 RSSI {round(_smooth)} dBm · ~{_distance_m(_smooth)} m")
+                    _last_log_rssi, _last_log_time = _smooth, now
+                STATE.update(rssi=round(_smooth, 1), ssid=ssid,
                              variance=round(variance, 2), motion=motion,
-                             status="Motion Detected" if motion else "Still")
-        time.sleep(0.5)
+                             distance=_distance_m(_smooth), status=status)
+        time.sleep(0.15 if demo else 0.05)
 
 
 PAGE = """<!DOCTYPE html>
@@ -85,7 +126,7 @@ animation:wave 2.4s ease-out infinite;pointer-events:none}
 @keyframes wave{0%{width:10px;height:10px;opacity:.8}100%{width:190px;height:190px;opacity:0}}
 #human{position:absolute;width:26px;height:26px;border-radius:50%;background:#00ffaa;z-index:4;
 box-shadow:0 0 0 6px #00ffaa33,0 0 22px #00ffaa;transform:translate(-50%,-50%);
-transition:left .6s ease,top .6s ease,background .3s}
+transition:background .3s}
 #human::after{content:"🧍";position:absolute;left:50%;top:-30px;transform:translateX(-50%);font-size:24px}
 #human.motion{background:#ff4444;box-shadow:0 0 0 8px #ff444433,0 0 26px #ff4444;animation:shake .35s infinite}
 @keyframes shake{0%,100%{margin-left:0}25%{margin-left:-3px}75%{margin-left:3px}}
@@ -95,6 +136,9 @@ transition:left .6s ease,top .6s ease,background .3s}
 .pill{background:#0d1420;border:1px solid #2b3a52;border-radius:999px;padding:6px 14px;font-size:14px}
 .pill b{color:#00ffaa}
 canvas{width:min(94vw,580px);background:#0d1117;border:1px solid #30363d;border-radius:12px}
+#log{margin:12px auto;max-width:580px;text-align:left;background:#0d1117;border:1px solid #30363d;border-radius:12px;padding:10px 14px;height:150px;overflow-y:auto;font-size:13px;line-height:1.7}
+#log b{color:#8b949e;font-weight:500;margin-right:8px}
+#log .m{color:#ff7777}#log .s{color:#00ffaa}
 .note{color:#8b949e;font-size:12px;max-width:580px;margin:12px auto;line-height:1.5}
 </style></head><body>
 <h1>📡 WiFi Human Detector — Real Map</h1>
@@ -115,37 +159,59 @@ canvas{width:min(94vw,580px);background:#0d1117;border:1px solid #30363d;border-
 <span class="pill">Variance <b id="pv">–</b></span>
 <span class="pill">Distance <b id="pd">–</b></span></div></div>
 <canvas id="graph" width="580" height="110"></canvas>
+<div id="log"></div>
 <p class="note">Ye asli WiFi RSSI signal par chalta hai. Insaan hile to signal badalta hai,
 dot laal hokar map par harkat karta hai. Position andaza hai — accurate position ke liye ESP32 + CSI chahiye.</p>
 <script>
 const human=document.getElementById('human'),st=document.getElementById('st'),
 pr=document.getElementById('pr'),pv=document.getElementById('pv'),pd=document.getElementById('pd'),
+logEl=document.getElementById('log'),
 cv=document.getElementById('graph'),ctx=cv.getContext('2d');
-let hist=[],angle=0.6,x=50,y=48;
+// Router map par 7%,9% par hai. Room ~6m chaura mana hai:
+// dot router se distance (m) ke circle par rehta hai.
+const RX=7,RY=9,ROOM_M=6;
+let hist=[],angle=0.7,x=50,y=48,tx=50,ty=48,lastSeq=-1,lastLogLen=0;
+function frame(){
+  x+=(tx-x)*0.12; y+=(ty-y)*0.12;
+  human.style.left=x+'%'; human.style.top=y+'%';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+function renderLogs(logs){
+  if(!logs||logs.length===lastLogLen)return;
+  lastLogLen=logs.length;
+  logEl.innerHTML=logs.slice().reverse().map(l=>{
+    const c=l.msg.includes('Motion')?'m':l.msg.includes('Still')?'s':'';
+    return '<div class="'+c+'"><b>'+l.time+'</b>'+l.msg+'</div>';
+  }).join('');
+}
 async function poll(){
  try{
   const d=await (await fetch('/data')).json();
   document.getElementById('mode').textContent=
     (d.demo?'🎮 Demo mode · simulated signal':'📶 Live WiFi: '+(d.ssid||'?'))+' · by Kuldeep';
+  renderLogs(d.logs);
   if(d.rssi===null){
     st.textContent='⚠️ No Signal';st.style.color='#ffaa00';
     pr.textContent=pv.textContent=pd.textContent='–';
     human.style.opacity=.25;return;
   }
   human.style.opacity=1;
-  const distM=Math.max(0.5,Math.min(12,Math.pow(10,(-40-d.rssi)/25)));
-  const radius=Math.max(7,Math.min(27,5+distM*2.2));
-  angle+= d.motion ? (0.25+Math.random()*0.35) : 0.03;
-  const tx=50+Math.cos(angle)*radius, ty=48+Math.sin(angle)*radius*0.72;
-  x+=(tx-x)*0.5; y+=(ty-y)*0.5;
-  x=Math.max(14,Math.min(86,x)); y=Math.max(16,Math.min(82,y));
-  human.style.left=x+'%';human.style.top=y+'%';
+  if(d.seq!==lastSeq){
+    lastSeq=d.seq;
+    const distM=d.distance||1;
+    // distance -> map % (x), y aspect 4:3 ki wajah se scale adjust
+    const radX=Math.min(88,distM/ROOM_M*100), radY=radX*0.75;
+    angle+= d.motion ? 0.18 : 0.015;
+    tx=RX+Math.cos(angle)*radX; ty=RY+Math.sin(angle)*radY;
+    tx=Math.max(10,Math.min(90,tx)); ty=Math.max(12,Math.min(86,ty));
+    hist.push(d.rssi); if(hist.length>145)hist.shift();
+  }
   human.classList.toggle('motion',!!d.motion);
   st.textContent=d.motion?'🚨 Motion Detected':'✅ Still';
   st.style.color=d.motion?'#ff5555':'#00ffaa';
   pr.textContent=d.rssi+' dBm'; pv.textContent=d.variance;
-  pd.textContent='~'+distM.toFixed(1)+' m';
-  hist.push(d.rssi); if(hist.length>145)hist.shift();
+  pd.textContent='~'+(d.distance||'–')+' m';
   ctx.clearRect(0,0,580,110);ctx.strokeStyle=d.motion?'#ff5555':'#00ffaa';
   ctx.lineWidth=2;ctx.beginPath();
   hist.forEach((v,i)=>{const X=i*4,Y=100-(v+95)*1.4;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y)});
@@ -153,7 +219,7 @@ async function poll(){
   ctx.fillText('RSSI (dBm)',8,14);
  }catch(e){st.textContent='⚠️ Server band hai';st.style.color='#ffaa00';}
 }
-setInterval(poll,500);poll();
+setInterval(poll,250);poll();
 </script></body></html>"""
 
 
