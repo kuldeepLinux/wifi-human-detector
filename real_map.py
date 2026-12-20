@@ -33,7 +33,7 @@ HISTORY = deque(maxlen=12)
 LOCK = threading.Lock()
 
 
-def sampler(demo=False, threshold=2.5):
+def sampler(demo=False, threshold=1.0):
     demo_src = DemoSignal() if demo else None
     while True:
         rssi, ssid = demo_src.read() if demo else read_rssi()
@@ -44,9 +44,10 @@ def sampler(demo=False, threshold=2.5):
                              motion=False, status="No Signal")
                 HISTORY.clear()
             else:
+                jump = abs(rssi - HISTORY[-1]) if HISTORY else 0
                 HISTORY.append(rssi)
                 variance = statistics.pstdev(HISTORY) if len(HISTORY) > 3 else 0.0
-                motion = variance > threshold
+                motion = variance > threshold or jump >= 3
                 STATE.update(rssi=round(rssi, 1), ssid=ssid,
                              variance=round(variance, 2), motion=motion,
                              status="Motion Detected" if motion else "Still")
@@ -59,51 +60,68 @@ PAGE = """<!DOCTYPE html>
 <meta name="theme-color" content="#0a0e14">
 <title>WiFi Human Detector — Real Map</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0a0e14;color:#e6edf3;
-font-family:system-ui,sans-serif;text-align:center;padding:12px}
-h1{font-size:20px;margin:8px 0 2px}.sub{color:#8b949e;font-size:13px;margin-bottom:12px}
-#map{position:relative;width:min(94vw,560px);aspect-ratio:4/3;margin:0 auto;
-background:#11161f;border:4px solid #e6edf3;border-radius:6px;overflow:hidden;
-background-image:linear-gradient(#ffffff14 1px,transparent 1px),
-linear-gradient(90deg,#ffffff14 1px,transparent 1px);background-size:10% 13.33%}
-.furn{position:absolute;background:#1f6feb33;border:1.5px solid #1f6feb;
-border-radius:4px;font-size:11px;display:flex;align-items:center;
-justify-content:center;color:#9ecbff}
-#door{position:absolute;bottom:-4px;left:44%;width:14%;height:8px;background:#0a0e14}
-#router{position:absolute;left:4%;top:5%;font-size:24px;transform:translate(-50%,-50%)}
-#ring{position:absolute;border:2px dashed #00ffaa88;border-radius:50%;
-transform:translate(-50%,-50%);pointer-events:none}
-#human{position:absolute;width:22px;height:22px;border-radius:50%;background:#00ffaa;
-box-shadow:0 0 18px #00ffaa;transform:translate(-50%,-50%);
-transition:left .5s linear,top .5s linear}
-#human::after{content:"🧍";position:absolute;left:50%;top:-26px;
-transform:translateX(-50%);font-size:20px}
-#status{margin:14px auto;max-width:560px;padding:12px;background:#11161f;
-border:1px solid #30363d;border-radius:12px;font-size:16px}
-#detail{color:#8b949e;font-size:13px;margin-top:4px}
-canvas{width:min(94vw,560px);background:#0d1117;border:1px solid #30363d;border-radius:12px}
-.note{color:#8b949e;font-size:12px;max-width:560px;margin:12px auto;line-height:1.5}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 600px at 50% -10%,#16233a,#0a0e14);color:#e6edf3;
+font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:14px}
+h1{font-size:22px;margin:8px 0 2px}.sub{color:#8b949e;font-size:13px;margin-bottom:14px}
+#map{position:relative;width:min(94vw,580px);aspect-ratio:4/3;margin:0 auto;border-radius:10px;overflow:hidden;
+background:linear-gradient(160deg,#182233,#101826);
+background-image:linear-gradient(#ffffff10 1px,transparent 1px),linear-gradient(90deg,#ffffff10 1px,transparent 1px),linear-gradient(160deg,#182233,#101826);
+background-size:10% 13.33%,10% 13.33%,cover;
+border:6px solid #d7dee8;box-shadow:0 18px 50px #000a,inset 0 0 0 2px #7d8aa0}
+.furn{position:absolute;border-radius:8px;font-size:12px;font-weight:600;display:flex;flex-direction:column;gap:2px;
+align-items:center;justify-content:center;color:#dbeafe;box-shadow:inset 0 0 0 1.5px #ffffff33,0 4px 10px #0006}
+.furn .ic{font-size:22px}
+#bed{left:3%;top:60%;width:32%;height:33%;background:linear-gradient(150deg,#2456a6,#173a73)}
+#table{left:63%;top:5%;width:33%;height:23%;background:linear-gradient(150deg,#7a4a21,#54300f)}
+#sofa{left:63%;top:64%;width:33%;height:29%;background:linear-gradient(150deg,#5b3a8c,#3c2566)}
+#ward{left:40%;top:3%;width:17%;height:28%;background:linear-gradient(150deg,#3d4b63,#263145)}
+#tv{left:40%;top:88%;width:20%;height:9%;background:#0b0f16;color:#9ecbff;font-size:11px}
+#window{position:absolute;top:-6px;left:12%;width:22%;height:12px;background:repeating-linear-gradient(90deg,#7dd3fc 0 14px,#0ea5e9 14px 16px);border-radius:3px}
+#door{position:absolute;bottom:-6px;left:44%;width:15%;height:12px;background:#0a0e14}
+#doorarc{position:absolute;bottom:0;left:44%;width:15%;aspect-ratio:1;border:2px dashed #ffffff44;border-bottom:0;border-left:0;border-radius:0 100% 0 0}
+#router{position:absolute;left:7%;top:9%;font-size:26px;transform:translate(-50%,-50%);z-index:3;filter:drop-shadow(0 0 8px #00ffaa)}
+.wave{position:absolute;left:7%;top:9%;border:2px solid #00ffaa;border-radius:50%;transform:translate(-50%,-50%);
+animation:wave 2.4s ease-out infinite;pointer-events:none}
+@keyframes wave{0%{width:10px;height:10px;opacity:.8}100%{width:190px;height:190px;opacity:0}}
+#human{position:absolute;width:26px;height:26px;border-radius:50%;background:#00ffaa;z-index:4;
+box-shadow:0 0 0 6px #00ffaa33,0 0 22px #00ffaa;transform:translate(-50%,-50%);
+transition:left .6s ease,top .6s ease,background .3s}
+#human::after{content:"🧍";position:absolute;left:50%;top:-30px;transform:translateX(-50%);font-size:24px}
+#human.motion{background:#ff4444;box-shadow:0 0 0 8px #ff444433,0 0 26px #ff4444;animation:shake .35s infinite}
+@keyframes shake{0%,100%{margin-left:0}25%{margin-left:-3px}75%{margin-left:3px}}
+#status{margin:14px auto;max-width:580px;padding:14px;background:#11161fcc;border:1px solid #30363d;border-radius:14px}
+#st{font-size:22px;font-weight:800}
+.pills{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+.pill{background:#0d1420;border:1px solid #2b3a52;border-radius:999px;padding:6px 14px;font-size:14px}
+.pill b{color:#00ffaa}
+canvas{width:min(94vw,580px);background:#0d1117;border:1px solid #30363d;border-radius:12px}
+.note{color:#8b949e;font-size:12px;max-width:580px;margin:12px auto;line-height:1.5}
 </style></head><body>
 <h1>📡 WiFi Human Detector — Real Map</h1>
 <div class="sub" id="mode">Live RSSI sensing · by Kuldeep</div>
 <div id="map">
-<div class="furn" style="left:3%;top:62%;width:34%;height:30%">🛏️ Bed</div>
-<div class="furn" style="left:62%;top:6%;width:34%;height:22%">🪑 Table</div>
-<div class="furn" style="left:64%;top:66%;width:32%;height:26%">🛋️ Sofa</div>
-<div class="furn" style="left:42%;top:4%;width:16%;height:26%">🚪 Wardrobe</div>
-<div id="door"></div><div id="ring"></div>
-<div id="router">📶</div><div id="human"></div>
+<div id="window"></div>
+<div class="furn" id="bed"><span class="ic">🛏️</span>Bed</div>
+<div class="furn" id="table"><span class="ic">🪑</span>Table</div>
+<div class="furn" id="sofa"><span class="ic">🛋️</span>Sofa</div>
+<div class="furn" id="ward"><span class="ic">🚪</span>Wardrobe</div>
+<div class="furn" id="tv">📺 TV</div>
+<div id="door"></div><div id="doorarc"></div>
+<div class="wave"></div><div class="wave" style="animation-delay:.8s"></div><div class="wave" style="animation-delay:1.6s"></div>
+<div id="router">📶</div><div id="human" style="left:50%;top:48%"></div>
 </div>
-<div id="status">Status: <b id="st">Connecting…</b><div id="detail"></div></div>
-<canvas id="graph" width="560" height="110"></canvas>
-<p class="note">Ye asli WiFi RSSI signal par chalta hai. Insaan move kare to signal
-variance badhta hai aur dot map par harkat karta hai. Position andaza hai —
-accurate position ke liye ESP32 + CSI chahiye.</p>
+<div id="status"><span id="st">Connecting…</span>
+<div class="pills"><span class="pill">RSSI <b id="pr">–</b></span>
+<span class="pill">Variance <b id="pv">–</b></span>
+<span class="pill">Distance <b id="pd">–</b></span></div></div>
+<canvas id="graph" width="580" height="110"></canvas>
+<p class="note">Ye asli WiFi RSSI signal par chalta hai. Insaan hile to signal badalta hai,
+dot laal hokar map par harkat karta hai. Position andaza hai — accurate position ke liye ESP32 + CSI chahiye.</p>
 <script>
-const human=document.getElementById('human'),ring=document.getElementById('ring'),
-st=document.getElementById('st'),detail=document.getElementById('detail'),
+const human=document.getElementById('human'),st=document.getElementById('st'),
+pr=document.getElementById('pr'),pv=document.getElementById('pv'),pd=document.getElementById('pd'),
 cv=document.getElementById('graph'),ctx=cv.getContext('2d');
-let hist=[],angle=0.8,x=55,y=45;
+let hist=[],angle=0.6,x=50,y=48;
 async function poll(){
  try{
   const d=await (await fetch('/data')).json();
@@ -111,24 +129,25 @@ async function poll(){
     (d.demo?'🎮 Demo mode · simulated signal':'📶 Live WiFi: '+(d.ssid||'?'))+' · by Kuldeep';
   if(d.rssi===null){
     st.textContent='⚠️ No Signal';st.style.color='#ffaa00';
-    detail.textContent='WiFi connected hai? Ya --demo mode chalao.';
+    pr.textContent=pv.textContent=pd.textContent='–';
     human.style.opacity=.25;return;
   }
   human.style.opacity=1;
-  // RSSI se distance ka andaza: -40 dBm paas, -85 dBm door
-  const dist=Math.max(12,Math.min(88,(-d.rssi-35)*1.7));
-  if(d.motion) angle+=(Math.random()-0.35)*0.9; else angle+=0.02;
-  const tx=6+Math.cos(angle)*dist*0.92, ty=8+Math.abs(Math.sin(angle))*dist*0.82;
-  x+=(tx-x)*0.45; y+=(ty-y)*0.45;
+  const distM=Math.max(0.5,Math.min(12,Math.pow(10,(-40-d.rssi)/25)));
+  const radius=Math.max(7,Math.min(27,5+distM*2.2));
+  angle+= d.motion ? (0.25+Math.random()*0.35) : 0.03;
+  const tx=50+Math.cos(angle)*radius, ty=48+Math.sin(angle)*radius*0.72;
+  x+=(tx-x)*0.5; y+=(ty-y)*0.5;
+  x=Math.max(14,Math.min(86,x)); y=Math.max(16,Math.min(82,y));
   human.style.left=x+'%';human.style.top=y+'%';
-  ring.style.left='6%';ring.style.top='8%';
-  ring.style.width=(dist*1.85)+'%';ring.style.aspectRatio='1';
+  human.classList.toggle('motion',!!d.motion);
   st.textContent=d.motion?'🚨 Motion Detected':'✅ Still';
   st.style.color=d.motion?'#ff5555':'#00ffaa';
-  detail.textContent='RSSI '+d.rssi+' dBm · Variance '+d.variance+
-    ' · Distance ~'+(dist/18).toFixed(1)+' m';
-  hist.push(d.rssi); if(hist.length>140)hist.shift();
-  ctx.clearRect(0,0,560,110);ctx.strokeStyle='#00ffaa';ctx.lineWidth=2;ctx.beginPath();
+  pr.textContent=d.rssi+' dBm'; pv.textContent=d.variance;
+  pd.textContent='~'+distM.toFixed(1)+' m';
+  hist.push(d.rssi); if(hist.length>145)hist.shift();
+  ctx.clearRect(0,0,580,110);ctx.strokeStyle=d.motion?'#ff5555':'#00ffaa';
+  ctx.lineWidth=2;ctx.beginPath();
   hist.forEach((v,i)=>{const X=i*4,Y=100-(v+95)*1.4;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y)});
   ctx.stroke();ctx.fillStyle='#8b949e';ctx.font='11px sans-serif';
   ctx.fillText('RSSI (dBm)',8,14);
@@ -166,7 +185,7 @@ def main():
     parser.add_argument("--demo", action="store_true",
                         help="simulated signal, WiFi hardware nahi chahiye")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--threshold", type=float, default=2.5,
+    parser.add_argument("--threshold", type=float, default=1.0,
                         help="motion sensitivity (variance threshold)")
     args = parser.parse_args()
 
