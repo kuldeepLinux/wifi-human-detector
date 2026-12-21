@@ -1,10 +1,13 @@
-# 📡 WiFi Human Detector
+# 📡 WiFi Human Detector — Detect Human Motion Using WiFi Signals (No Camera)
 
-**Bina camera, bina extra board — sirf WiFi signal se human motion detect karo.**
+**WiFi human detector in Python: detect human presence and motion in a room using only WiFi RSSI signal strength — no camera, no ESP32 board, no extra hardware.**
 
-Jab koi insaan WiFi router aur laptop ke beech move karta hai, signal ki taakat
-(RSSI) upar-neeche hoti hai. Ye tool usi badlav (variance) ko monitor karke
-batata hai ki room mein motion ho raha hai ya nahi.
+This open-source WiFi motion detection tool monitors WiFi signal variance on your laptop (Linux, Windows, macOS) and shows a live room-map dashboard with motion status, RSSI graph and distance estimate. Keywords: wifi human detection, wifi motion detector, wifi presence detection, RSSI sensing, wifi radar, human detection without camera, python wifi tool.
+
+**Live demo:** https://kuldeeplinux.github.io/wifi-human-detector/
+
+> Bina camera, bina extra board — sirf WiFi signal se human motion detect karo.
+
 
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue) ![License](https://img.shields.io/badge/License-MIT-green) ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
 
@@ -87,6 +90,10 @@ use hota hai. Ye tool bina board ke shuruaat karne ke liye hai.
 
 Sirf **apne khud ke network aur apni jagah** par use karo. Kisi aur ki
 privacy mein dakhal dene ke liye iska istemal mat karo.
+
+## 🔍 Related Searches
+
+wifi human detector · wifi motion detection python · detect human through wifi · wifi presence sensor · RSSI motion detection · wifi radar tool · camera-free human detection
 
 ## 👤 Author
 
